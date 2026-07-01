@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e1a1f">
+<title>Smart Irrigation</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#0e1a1f;--panel:#14242a;--panel2:#1a2e35;--border:#1f3840;
+  --teal:#4ec9b0;--teal2:#26a891;--amber:#d4a843;--blue:#4fc1e9;
+  --green:#39d353;--red:#f47067;--text:#cdd9e5;--muted:#536d78;--dim:#8baab5;
+  --purple:#b48ead;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;touch-action:manipulation}
+
+/* ── LOADING ── */
+#loadingOverlay{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .4s}
+#loadingOverlay.hidden{opacity:0;pointer-events:none}
+.spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--teal);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-text{font-family:'JetBrains Mono';font-size:11px;color:var(--muted);letter-spacing:.1em}
+.load-dots::after{content:'';animation:dots 1.5s steps(4,end) infinite}
+@keyframes dots{0%,100%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+
+/* ── SETUP SCREEN ── */
+#setupScreen{position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;padding:24px 20px;padding-top:calc(var(--safe-top) + 24px);overflow-y:auto}
+#setupScreen.hidden{display:none}
+.setup-logo{text-align:center;margin-bottom:28px}
+.setup-logo-icon{font-size:44px;display:block;margin-bottom:8px}
+.setup-logo-title{font-size:20px;font-weight:600;color:var(--text)}
+.setup-logo-sub{font-size:11px;color:var(--muted);font-family:'JetBrains Mono';margin-top:4px}
+.setup-field{margin-bottom:16px}
+.setup-field label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-family:'JetBrains Mono';margin-bottom:6px}
+.setup-field input,.setup-field select{width:100%;background:var(--panel2);border:1px solid var(--border);border-radius:10px;color:var(--text);font-family:'JetBrains Mono';font-size:13px;padding:12px 14px;outline:none;-webkit-appearance:none}
+.setup-field input:focus,.setup-field select:focus{border-color:var(--teal2)}
+.setup-connect-btn{width:100%;background:var(--teal2);color:#0a1a1f;font-family:'JetBrains Mono';font-size:14px;font-weight:600;border:none;border-radius:12px;padding:15px;cursor:pointer;margin-top:8px;letter-spacing:.04em}
+.setup-saved{font-size:10px;color:var(--muted);font-family:'JetBrains Mono';text-align:center;margin-top:10px}
+.setup-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+/* ── APP SHELL ── */
+#appShell{display:none;flex-direction:column;height:100%;overflow:hidden}
+#appShell.visible{display:flex}
+
+/* ── TOP BAR ── */
+.topbar{
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+  padding:10px 16px;
+  padding-top:calc(var(--safe-top) + 10px);
+  display:flex;align-items:center;justify-content:space-between;
+  flex-shrink:0;
+}
+.topbar-brand{display:flex;align-items:center;gap:8px}
+.topbar-led{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:none;transition:all .3s;flex-shrink:0}
+.topbar-led.on{background:var(--green);box-shadow:0 0 6px var(--green);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.topbar-title{font-size:15px;font-weight:600}
+.topbar-right{display:flex;align-items:center;gap:10px}
+.topbar-time{font-family:'JetBrains Mono';font-size:12px;color:var(--teal)}
+.topbar-menu-btn{background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--dim);font-size:16px;padding:5px 9px;cursor:pointer;line-height:1}
+
+/* ── ALERT STRIP ── */
+.alert-strip{
+  display:none;
+  padding:8px 16px;
+  background:linear-gradient(90deg,#3a0d0a,#2a0a08);
+  border-bottom:2px solid var(--red);
+  flex-shrink:0;
+}
+.alert-strip.show{display:flex;align-items:center;gap:8px}
+.alert-strip-text{font-family:'JetBrains Mono';font-size:11px;color:var(--red);flex:1;font-weight:600}
+.alert-strip-close{font-size:11px;color:var(--muted);background:none;border:none;cursor:pointer;padding:0 4px}
+
+/* ── TAB CONTENT AREA ── */
+.tab-content{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.tab-pane{display:none;padding:12px 14px;padding-bottom:calc(var(--safe-bot) + 80px)}
+.tab-pane.active{display:block}
+
+/* ── BOTTOM NAV ── */
+.bottom-nav{
+  background:var(--panel);
+  border-top:1px solid var(--border);
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  flex-shrink:0;
+  padding-bottom:var(--safe-bot);
+}
+.nav-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:8px 4px;gap:3px;cursor:pointer;border:none;background:transparent;
+  color:var(--muted);transition:color .2s;
+  -webkit-tap-highlight-color:transparent;
+}
+.nav-btn.active{color:var(--teal)}
+.nav-btn .nav-icon{font-size:20px;line-height:1}
+.nav-btn .nav-label{font-size:9px;font-family:'JetBrains Mono';letter-spacing:.04em}
+
+/* ── SECTION TITLE ── */
+.sec-title{font-size:9px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600;margin-bottom:10px;font-family:'JetBrains Mono'}
+
+/* ── SENSOR GAUGE CARDS ── */
+.gauge-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.gauge-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;position:relative;overflow:hidden;transition:border-color .3s}
+.gauge-card-accent{position:absolute;top:0;left:0;right:0;height:2px}
+.gauge-card-label{font-size:9px;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:5px}
+.gauge-card-icon{font-size:14px}
+.gauge-big{font-size:28px;font-weight:300;line-height:1;margin-bottom:4px}
+.gauge-unit{font-size:11px;color:var(--muted)}
+.gauge-bar-bg{height:3px;background:var(--border);border-radius:2px;margin-top:8px;overflow:hidden}
+.gauge-bar{height:100%;border-radius:2px;transition:width 1s}
+.gauge-status{font-size:9px;font-family:'JetBrains Mono';margin-top:5px}
+
+/* SVG gauge */
+.svg-gauge-wrap{display:flex;justify-content:center;margin-bottom:4px}
+
+/* ── STAT CARDS ── */
+.stat-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px}
+.stat-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center}
+.stat-card-val{font-family:'JetBrains Mono';font-size:16px;font-weight:600;line-height:1;margin-bottom:3px}
+.stat-card-label{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-family:'JetBrains Mono'}
+
+/* ── TANK CARDS ── */
+.tank-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.tank-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;transition:border-color .4s,box-shadow .4s}
+.tank-card-label{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:6px;font-family:'JetBrains Mono'}
+.tank-pct-big{font-size:26px;font-weight:300;line-height:1;margin-bottom:6px;transition:color .3s}
+.tank-visual-row{display:flex;align-items:flex-end;gap:10px}
+.tank-bar-wrap{flex:1}
+.tank-h-bar{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin-bottom:5px}
+.tank-h-fill{height:100%;border-radius:4px;transition:width 1s,background .5s}
+.tank-gpio{font-size:8px;font-family:'JetBrains Mono';color:var(--muted)}
+.tank-vbar-wrap{width:14px;height:56px;background:#0b181c;border:1px solid var(--border);border-radius:4px;overflow:hidden;position:relative;flex-shrink:0}
+.tank-vfill{position:absolute;bottom:0;left:0;right:0;transition:height 1s,background .5s}
+
+/* ── PUMP CARDS ── */
+.pump-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.pump-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;transition:border-color .3s,box-shadow .3s}
+.pump-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.pump-card-name{font-size:13px;font-weight:600}
+.pump-card-sub{font-size:8px;color:var(--muted);font-family:'JetBrains Mono';margin-top:2px}
+.pump-state-badge{font-size:9px;font-family:'JetBrains Mono';padding:3px 8px;border-radius:4px;font-weight:600}
+.pump-state-badge.on{background:#0d2a28;color:var(--teal);border:1px solid var(--teal2)}
+.pump-state-badge.off{background:var(--panel2);color:var(--muted);border:1px solid var(--border)}
+.pump-ind{width:8px;height:8px;border-radius:50%;background:var(--muted);transition:all .3s;display:inline-block}
+.pump-ind.on-t{background:var(--teal);box-shadow:0 0 6px var(--teal);animation:blink 1.3s infinite}
+.pump-ind.on-g{background:var(--green);box-shadow:0 0 6px var(--green);animation:blink 1.3s infinite}
+.pump-note{font-size:8px;color:var(--muted);font-family:'JetBrains Mono';line-height:1.4;margin-top:6px}
+
+/* ── TOGGLE SWITCH ── */
+.tgl{position:relative;width:44px;height:24px;cursor:pointer;flex-shrink:0}
+.tgl input{opacity:0;width:0;height:0}
+.tgl-sl{position:absolute;inset:0;border-radius:24px;background:#1a2e35;border:1px solid var(--border);transition:all .25s}
+.tgl-sl::before{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:var(--muted);border-radius:50%;transition:all .25s}
+.tgl input:checked+.tgl-sl{background:#0d2a28;border-color:var(--teal2)}
+.tgl input:checked+.tgl-sl::before{transform:translateX(20px);background:var(--teal);box-shadow:0 0 5px var(--teal)}
+.tgl.green input:checked+.tgl-sl{background:#0d2218;border-color:var(--green)}
+.tgl.green input:checked+.tgl-sl::before{background:var(--green);box-shadow:0 0 5px var(--green)}
+.tgl.amber input:checked+.tgl-sl{background:#2a1e08;border-color:var(--amber)}
+.tgl.amber input:checked+.tgl-sl::before{background:var(--amber);box-shadow:0 0 5px var(--amber)}
+
+/* ── MODE CARD ── */
+.mode-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
+.mode-card-info{flex:1}
+.mode-card-title{font-size:13px;font-weight:600;margin-bottom:3px}
+.mode-card-sub{font-size:10px;color:var(--muted);font-family:'JetBrains Mono'}
+
+/* ── CHART ── */
+.chart-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;margin-bottom:12px}
+.chart-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.chart-card-title{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-family:'JetBrains Mono'}
+.chart-legend{display:flex;gap:8px}
+.leg-item{font-size:8px;font-family:'JetBrains Mono';display:flex;align-items:center;gap:3px;color:var(--muted)}
+.leg-dot{width:6px;height:6px;border-radius:50%}
+.chart-wrap{height:100px;position:relative}
+
+/* ── SETTING ROWS ── */
+.setting-group{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:12px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;border-bottom:1px solid var(--border)}
+.setting-row:last-child{border-bottom:none}
+.setting-row-left{flex:1}
+.setting-row-title{font-size:13px;font-weight:500;margin-bottom:2px}
+.setting-row-sub{font-size:10px;color:var(--muted);font-family:'JetBrains Mono'}
+.setting-select{background:var(--panel2);border:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono';font-size:11px;padding:6px 10px;border-radius:8px;outline:none;-webkit-appearance:none;cursor:pointer}
+.setting-badge{font-size:10px;font-family:'JetBrains Mono';padding:4px 10px;border-radius:6px;background:var(--panel2);border:1px solid var(--teal2);color:var(--teal)}
+.setting-apply-btn{background:var(--teal2);color:#0a1a1f;font-family:'JetBrains Mono';font-size:11px;font-weight:600;border:none;border-radius:8px;padding:7px 14px;cursor:pointer}
+.setting-input{background:var(--panel2);border:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono';font-size:12px;padding:7px 10px;border-radius:8px;outline:none;width:90px}
+.setting-input:focus{border-color:var(--teal2)}
+
+/* ── SCHEDULE ── */
+.sched-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;margin-bottom:10px;transition:border-color .3s}
+.sched-card.active-s{border-color:var(--purple)}
+.sched-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sched-card-title{font-size:13px;font-weight:600}
+.sched-time-row{display:flex;align-items:center;gap:10px}
+.sched-time-input{background:var(--panel2);border:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono';font-size:14px;padding:8px 12px;border-radius:10px;outline:none;flex:1}
+.sched-dur-select{background:var(--panel2);border:1px solid var(--border);color:var(--text);font-family:'JetBrains Mono';font-size:12px;padding:8px 10px;border-radius:10px;outline:none;-webkit-appearance:none}
+.sched-status{font-size:9px;font-family:'JetBrains Mono';color:var(--muted);margin-top:6px}
+.sched-countdown{font-size:11px;font-family:'JetBrains Mono';color:var(--purple);margin-top:3px;min-height:16px}
+.sched-save-btn{width:100%;background:var(--purple);color:#0a0a14;font-family:'JetBrains Mono';font-size:12px;font-weight:600;border:none;border-radius:10px;padding:12px;cursor:pointer;margin-top:10px;letter-spacing:.04em}
+
+/* ── CONSUMPTION ── */
+.cons-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 12px;margin-bottom:10px}
+.cons-big{font-size:32px;font-weight:300;color:var(--blue);line-height:1;margin-bottom:2px}
+.cons-sub{font-size:10px;color:var(--muted);font-family:'JetBrains Mono'}
+.cons-eff-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.cons-eff-label{font-size:9px;font-family:'JetBrains Mono';color:var(--muted);width:56px;flex-shrink:0}
+.cons-eff-bg{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
+.cons-eff-fill{height:100%;border-radius:3px;transition:width 1s}
+.cons-eff-pct{font-size:9px;font-family:'JetBrains Mono';color:var(--dim);width:30px;text-align:right;flex-shrink:0}
+.cons-reset-btn{font-size:10px;font-family:'JetBrains Mono';background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:5px 12px;cursor:pointer;margin-top:10px}
+
+/* ── LOG ── */
+.log-entry{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:11px;font-family:'JetBrains Mono'}
+.log-entry:last-child{border-bottom:none}
+.log-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.log-time{color:var(--muted);min-width:50px}
+.log-pump{min-width:36px}
+.log-dur{color:var(--text)}
+.log-liters{margin-left:auto;color:var(--blue)}
+.log-empty{padding:20px;text-align:center;color:var(--muted);font-size:11px;font-family:'JetBrains Mono'}
+
+/* ── INFO CARD ── */
+.info-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:10px}
+.info-row{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--border)}
+.info-row:last-child{border-bottom:none}
+.info-key{font-size:11px;color:var(--muted);font-family:'JetBrains Mono'}
+.info-val{font-size:12px;font-family:'JetBrains Mono';font-weight:600}
+
+/* ── DISCONNECT BTN ── */
+.disconnect-btn{width:100%;background:transparent;border:1px solid var(--red);color:var(--red);font-family:'JetBrains Mono';font-size:12px;font-weight:600;border-radius:12px;padding:13px;cursor:pointer;margin-top:6px;letter-spacing:.04em}
+
+/* ── RAIN BADGE ── */
+.rain-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:8px;font-size:11px;font-family:'JetBrains Mono';font-weight:600;margin-bottom:12px;transition:all .3s}
+.rain-badge.raining{background:#0d1e2a;border:1px solid var(--blue);color:var(--blue)}
+.rain-badge.dry{background:var(--panel2);border:1px solid var(--border);color:var(--muted)}
+
+/* scrollbar */
+::-webkit-scrollbar{width:3px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="load-text">Connecting<span class="load-dots"></span></div>
+</div>
+
+<!-- SETUP SCREEN -->
+<div id="setupScreen">
+  <div class="setup-logo">
+    <span class="setup-logo-icon">🌱</span>
+    <div class="setup-logo-title">Smart Irrigation</div>
+    <div class="setup-logo-sub">ESP32 · Blynk IoT</div>
+  </div>
+
+  <div class="setup-field">
+    <label>Blynk Auth Token</label>
+    <input id="cfgToken" type="text" placeholder="Paste your Auth Token" autocomplete="off" spellcheck="false"/>
+  </div>
+  <div class="setup-row">
+    <div class="setup-field">
+      <label>Server</label>
+      <select id="cfgServer">
+        <option value="https://blynk.cloud">blynk.cloud</option>
+        <option value="http://blynk-cloud.com">blynk-cloud.com</option>
+      </select>
+    </div>
+    <div class="setup-field">
+      <label>Poll Rate</label>
+      <select id="cfgPoll">
+        <option value="2000">2s</option>
+        <option value="3000" selected>3s</option>
+        <option value="5000">5s</option>
+      </select>
+    </div>
+  </div>
+  <div class="setup-field">
+    <label>OpenWeather API Key <span style="color:var(--muted)">(optional)</span></label>
+    <input id="cfgWxKey" type="text" placeholder="Skip if not using weather"/>
+  </div>
+  <div class="setup-row">
+    <div class="setup-field">
+      <label>City</label>
+      <input id="cfgCity" value="Colombo"/>
+    </div>
+    <div class="setup-field">
+      <label>Country Code</label>
+      <input id="cfgCountry" value="LK" style="text-transform:uppercase"/>
+    </div>
+  </div>
+  <button class="setup-connect-btn" onclick="connectApp()">▶ Connect to ESP32</button>
+  <div class="setup-saved" id="setupSaved"></div>
+</div>
+
+<!-- APP SHELL -->
+<div id="appShell">
+
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-led" id="topLed"></div>
+      <div>
+        <div class="topbar-title">Smart Irrigation</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="topbar-time" id="topClock">--:--</div>
+      <button class="topbar-menu-btn" onclick="showTab('settings')">⚙</button>
+    </div>
+  </div>
+
+  <!-- ALERT STRIP -->
+  <div class="alert-strip" id="alertStrip">
+    <span id="alertStripText" class="alert-strip-text"></span>
+    <button class="alert-strip-close" onclick="dismissAlert()">✕</button>
+  </div>
+
+  <!-- TAB CONTENT -->
+  <div class="tab-content">
+
+    <!-- ── TAB: HOME ── -->
+    <div class="tab-pane active" id="tab-home">
+      <!-- Rain badge -->
+      <div class="rain-badge dry" id="rainBadge">☀️ No Rain · Dry</div>
+
+      <!-- Sys stat row -->
+      <div class="stat-row">
+        <div class="stat-card">
+          <div class="stat-card-val" id="sysConnVal" style="color:var(--muted);font-size:13px">--</div>
+          <div class="stat-card-label">ESP32</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-val" id="sysModeVal" style="color:var(--teal)">AUTO</div>
+          <div class="stat-card-label">Mode</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-val" id="sysPumpVal" style="color:var(--muted);font-size:12px">None</div>
+          <div class="stat-card-label">Pump</div>
+        </div>
+      </div>
+
+      <!-- Sensor gauges -->
+      <div class="sec-title">Sensors</div>
+      <div class="gauge-grid">
+        <!-- Soil -->
+        <div class="gauge-card" style="border-color:#1f4a3a">
+          <div class="gauge-card-accent" style="background:linear-gradient(90deg,transparent,var(--teal),transparent)"></div>
+          <div class="gauge-card-label"><span class="gauge-card-icon">🌱</span><span style="color:var(--teal)">Soil</span></div>
+          <div class="svg-gauge-wrap">
+            <svg width="90" height="56" viewBox="0 0 100 62">
+              <path fill="none" stroke="#1f3840" stroke-width="10" stroke-linecap="round" d="M 15 55 A 35 35 0 0 1 85 55"/>
+              <path fill="none" stroke-width="10" stroke-linecap="round" id="soilArc" d="M 15 55 A 35 35 0 0 1 85 55" stroke="#4ec9b0" stroke-dasharray="109.96" stroke-dashoffset="109.96"/>
+              <text id="soilVal" x="50" y="52" text-anchor="middle" font-family="JetBrains Mono" font-size="15" font-weight="600" fill="#4ec9b0">--</text>
+            </svg>
+          </div>
+          <div class="gauge-bar-bg"><div id="soilBar" class="gauge-bar" style="width:0%;background:var(--teal)"></div></div>
+          <div class="gauge-status" id="soilStatus" style="color:var(--muted)">Awaiting…</div>
+        </div>
+        <!-- Temp -->
+        <div class="gauge-card" style="border-color:#4a3a1a">
+          <div class="gauge-card-accent" style="background:linear-gradient(90deg,transparent,var(--amber),transparent)"></div>
+          <div class="gauge-card-label"><span class="gauge-card-icon">🌡️</span><span style="color:var(--amber)">Temp</span></div>
+          <div class="svg-gauge-wrap">
+            <svg width="90" height="56" viewBox="0 0 100 62">
+              <path fill="none" stroke="#1f3840" stroke-width="10" stroke-linecap="round" d="M 15 55 A 35 35 0 0 1 85 55"/>
+              <path fill="none" stroke-width="10" stroke-linecap="round" id="tempArc" d="M 15 55 A 35 35 0 0 1 85 55" stroke="#d4a843" stroke-dasharray="109.96" stroke-dashoffset="109.96"/>
+              <text id="tempVal" x="50" y="52" text-anchor="middle" font-family="JetBrains Mono" font-size="15" font-weight="600" fill="#d4a843">--</text>
+            </svg>
+          </div>
+          <div class="gauge-bar-bg"><div id="tempBar" class="gauge-bar" style="width:0%;background:var(--amber)"></div></div>
+          <div class="gauge-status" id="tempStatus" style="color:var(--muted)">Awaiting…</div>
+        </div>
+        <!-- Hum -->
+        <div class="gauge-card" style="border-color:#1a3a4a">
+          <div class="gauge-card-accent" style="background:linear-gradient(90deg,transparent,var(--blue),transparent)"></div>
+          <div class="gauge-card-label"><span class="gauge-card-icon">💧</span><span style="color:var(--blue)">Humidity</span></div>
+          <div class="svg-gauge-wrap">
+            <svg width="90" height="56" viewBox="0 0 100 62">
+              <path fill="none" stroke="#1f3840" stroke-width="10" stroke-linecap="round" d="M 15 55 A 35 35 0 0 1 85 55"/>
+              <path fill="none" stroke-width="10" stroke-linecap="round" id="humArc" d="M 15 55 A 35 35 0 0 1 85 55" stroke="#4fc1e9" stroke-dasharray="109.96" stroke-dashoffset="109.96"/>
+              <text id="humVal" x="50" y="52" text-anchor="middle" font-family="JetBrains Mono" font-size="15" font-weight="600" fill="#4fc1e9">--</text>
+            </svg>
+          </div>
+          <div class="gauge-bar-bg"><div id="humBar" class="gauge-bar" style="width:0%;background:var(--blue)"></div></div>
+          <div class="gauge-status" id="humStatus" style="color:var(--muted)">Awaiting…</div>
+        </div>
+        <!-- Flow -->
+        <div class="gauge-card" style="border-color:#2a3a1a">
+          <div class="gauge-card-accent" style="background:linear-gradient(90deg,transparent,var(--green),transparent)"></div>
+          <div class="gauge-card-label"><span class="gauge-card-icon">〰️</span><span style="color:var(--green)">Flow</span></div>
+          <div class="gauge-big" style="color:var(--green)"><span id="flowVal">--</span></div>
+          <div class="gauge-unit">L / min</div>
+          <div class="gauge-bar-bg"><div id="flowBar" class="gauge-bar" style="width:0%;background:var(--green)"></div></div>
+          <div class="gauge-status" id="flowStatus" style="color:var(--muted)">Awaiting…</div>
+        </div>
+      </div>
+
+      <!-- Tanks -->
+      <div class="sec-title">Water Tanks</div>
+      <div class="tank-row">
+        <div class="tank-card" id="rainTankCard">
+          <div class="tank-card-label">🌧 Rain Tank</div>
+          <div class="tank-visual-row">
+            <div class="tank-bar-wrap">
+              <div class="tank-pct-big" id="rainTankPct" style="color:var(--blue)">--<span style="font-size:13px;color:var(--muted)">%</span></div>
+              <div class="tank-h-bar"><div id="rainTankBar" class="tank-h-fill" style="width:0%;background:var(--blue)"></div></div>
+              <div class="tank-gpio">TRIG 32 / ECHO 33</div>
+            </div>
+            <div class="tank-vbar-wrap"><div id="rainTankVfill" class="tank-vfill" style="height:0%;background:linear-gradient(180deg,#1a5a8a,#1a3d6b)"></div></div>
+          </div>
+        </div>
+        <div class="tank-card" id="mainTankCard">
+          <div class="tank-card-label">🚿 Main Tank</div>
+          <div class="tank-visual-row">
+            <div class="tank-bar-wrap">
+              <div class="tank-pct-big" id="mainTankPct" style="color:var(--teal)">--<span style="font-size:13px;color:var(--muted)">%</span></div>
+              <div class="tank-h-bar"><div id="mainTankBar" class="tank-h-fill" style="width:0%;background:var(--teal)"></div></div>
+              <div class="tank-gpio">TRIG 18 / ECHO 19</div>
+            </div>
+            <div class="tank-vbar-wrap"><div id="mainTankVfill" class="tank-vfill" style="height:0%;background:linear-gradient(180deg,#26a891,#0d3d28)"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chart -->
+      <div class="chart-card">
+        <div class="chart-card-head">
+          <div class="chart-card-title">Sensor Trend</div>
+          <div class="chart-legend">
+            <div class="leg-item"><div class="leg-dot" style="background:var(--amber)"></div>T</div>
+            <div class="leg-item"><div class="leg-dot" style="background:var(--blue)"></div>H</div>
+            <div class="leg-item"><div class="leg-dot" style="background:var(--teal)"></div>S</div>
+          </div>
+        </div>
+        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- ── TAB: PUMPS ── -->
+    <div class="tab-pane" id="tab-pumps">
+      <!-- Mode toggle -->
+      <div class="mode-card">
+        <div class="mode-card-info">
+          <div class="mode-card-title" id="modeTitle">🤖 AUTO Mode</div>
+          <div class="mode-card-sub" id="modeSub">Pumps controlled by ESP32</div>
+        </div>
+        <label class="tgl amber">
+          <input type="checkbox" id="modeToggle" onchange="onModeToggle(this.checked)">
+          <span class="tgl-sl"></span>
+        </label>
+      </div>
+
+      <div class="sec-title">Pump Control</div>
+      <div class="pump-grid">
+        <div class="pump-card" id="rainPumpCard">
+          <div class="pump-card-head">
+            <div>
+              <div class="pump-card-name">💧 Rain</div>
+              <div class="pump-card-sub">GPIO 25 · V7</div>
+            </div>
+            <span class="pump-state-badge off" id="rainPumpBadge">OFF</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <span class="pump-ind" id="rainPumpInd"></span>
+            <label class="tgl" id="rainPumpTgl" style="opacity:.4;pointer-events:none">
+              <input type="checkbox" id="rainPumpTog" onchange="writePump('rain',this.checked)">
+              <span class="tgl-sl"></span>
+            </label>
+          </div>
+          <div class="pump-note">Active-LOW relay · Rain tank first</div>
+        </div>
+        <div class="pump-card" id="mainPumpCard">
+          <div class="pump-card-head">
+            <div>
+              <div class="pump-card-name">🚿 Main</div>
+              <div class="pump-card-sub">GPIO 26 · V8</div>
+            </div>
+            <span class="pump-state-badge off" id="mainPumpBadge">OFF</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <span class="pump-ind" id="mainPumpInd"></span>
+            <label class="tgl green" id="mainPumpTgl" style="opacity:.4;pointer-events:none">
+              <input type="checkbox" id="mainPumpTog" onchange="writePump('main',this.checked)">
+              <span class="tgl-sl"></span>
+            </label>
+          </div>
+          <div class="pump-note">Backup supply · Main tank</div>
+        </div>
+      </div>
+
+      <!-- Schedule -->
+      <div class="sec-title">Watering Schedule</div>
+      <div class="sched-card" id="sc1">
+        <div class="sched-card-head">
+          <div class="sched-card-title">🌅 Morning</div>
+          <label class="tgl" style="--tgl-on:#b48ead">
+            <input type="checkbox" id="sc1En" onchange="onSchedToggle(1)">
+            <span class="tgl-sl" style=""></span>
+          </label>
+        </div>
+        <div class="sched-time-row">
+          <input type="time" class="sched-time-input" id="sc1Time" value="07:00"/>
+          <select class="sched-dur-select" id="sc1Dur">
+            <option value="2">2m</option><option value="5" selected>5m</option>
+            <option value="10">10m</option><option value="15">15m</option><option value="20">20m</option>
+          </select>
+        </div>
+        <div class="sched-status" id="sc1Status">Disabled</div>
+        <div class="sched-countdown" id="sc1Countdown"></div>
+      </div>
+      <div class="sched-card" id="sc2">
+        <div class="sched-card-head">
+          <div class="sched-card-title">🌆 Evening</div>
+          <label class="tgl">
+            <input type="checkbox" id="sc2En" onchange="onSchedToggle(2)">
+            <span class="tgl-sl"></span>
+          </label>
+        </div>
+        <div class="sched-time-row">
+          <input type="time" class="sched-time-input" id="sc2Time" value="17:00"/>
+          <select class="sched-dur-select" id="sc2Dur">
+            <option value="2">2m</option><option value="5" selected>5m</option>
+            <option value="10">10m</option><option value="15">15m</option><option value="20">20m</option>
+          </select>
+        </div>
+        <div class="sched-status" id="sc2Status">Disabled</div>
+        <div class="sched-countdown" id="sc2Countdown"></div>
+      </div>
+      <button class="sched-save-btn" onclick="saveSchedule()">💾 Save Schedule to ESP32</button>
+    </div>
+
+    <!-- ── TAB: WATER ── -->
+    <div class="tab-pane" id="tab-water">
+      <div class="sec-title">Today's Consumption</div>
+      <div class="cons-card">
+        <div class="cons-big"><span id="consTotal">0.0</span><span style="font-size:16px;color:var(--muted)"> L</span></div>
+        <div class="cons-sub">Total water used today</div>
+        <div class="cons-eff-row">
+          <div class="cons-eff-label">Rain pump</div>
+          <div class="cons-eff-bg"><div id="consRainBar" class="cons-eff-fill" style="width:0%;background:var(--teal)"></div></div>
+          <div class="cons-eff-pct" id="consRainPct">0%</div>
+        </div>
+        <div class="cons-eff-row">
+          <div class="cons-eff-label">Main pump</div>
+          <div class="cons-eff-bg"><div id="consMainBar" class="cons-eff-fill" style="width:0%;background:var(--green)"></div></div>
+          <div class="cons-eff-pct" id="consMainPct">0%</div>
+        </div>
+        <button class="cons-reset-btn" onclick="resetCons()">↺ Reset today</button>
+      </div>
+
+      <div class="sec-title">Pump Breakdown</div>
+      <div class="tank-row">
+        <div class="tank-card">
+          <div class="tank-card-label" style="color:var(--teal)">💧 Rain Pump</div>
+          <div class="tank-pct-big" style="color:var(--teal)"><span id="consRainL">0.0</span><span style="font-size:13px;color:var(--muted)"> L</span></div>
+          <div class="tank-gpio">Runtime: <span id="consRainRt">0m 0s</span></div>
+        </div>
+        <div class="tank-card">
+          <div class="tank-card-label" style="color:var(--green)">🚿 Main Pump</div>
+          <div class="tank-pct-big" style="color:var(--green)"><span id="consMainL">0.0</span><span style="font-size:13px;color:var(--muted)"> L</span></div>
+          <div class="tank-gpio">Runtime: <span id="consMainRt">0m 0s</span></div>
+        </div>
+      </div>
+
+      <div class="sec-title">Session Log</div>
+      <div class="info-card" id="logContainer">
+        <div class="log-empty">No sessions yet</div>
+      </div>
+    </div>
+
+    <!-- ── TAB: SETTINGS ── -->
+    <div class="tab-pane" id="tab-settings">
+      <div class="sec-title">Crop Threshold</div>
+      <div class="setting-group">
+        <div class="setting-row">
+          <div class="setting-row-left">
+            <div class="setting-row-title">Plant Type</div>
+            <div class="setting-row-sub">Sets soil moisture trigger</div>
+          </div>
+          <select class="setting-select" id="cropSel" onchange="onCropChange()">
+            <option value="30">🍅 Tomato</option>
+            <option value="25">🌶 Chili</option>
+            <option value="60">🌸 Orchid</option>
+            <option value="40">🥬 Lettuce</option>
+            <option value="35">🥕 Carrot</option>
+            <option value="20">🌵 Cactus</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-row-left">
+            <div class="setting-row-title">Threshold</div>
+            <div class="setting-row-sub" id="cropNote">Water below 30%</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <div class="setting-badge" id="cropBadge">30%</div>
+            <button class="setting-apply-btn" onclick="applyCrop()">▶ Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-title">Connection</div>
+      <div class="setting-group">
+        <div class="setting-row">
+          <div class="setting-row-left">
+            <div class="setting-row-title">Poll Rate</div>
+            <div class="setting-row-sub">How often site fetches data</div>
+          </div>
+          <select class="setting-select" id="pollSel">
+            <option value="2000">2s</option>
+            <option value="3000" selected>3s</option>
+            <option value="5000">5s</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-row-left">
+            <div class="setting-row-title">Last Update</div>
+            <div class="setting-row-sub">Poll count: <span id="pollCount">0</span></div>
+          </div>
+          <div class="info-val" id="lastUpd" style="color:var(--teal)">--:--:--</div>
+        </div>
+      </div>
+
+      <div class="sec-title">System Info</div>
+      <div class="info-card">
+        <div class="info-row"><div class="info-key">Auth Token</div><div class="info-val" id="infoToken" style="color:var(--muted);font-size:10px">--</div></div>
+        <div class="info-row"><div class="info-key">Server</div><div class="info-val" id="infoServer" style="font-size:10px;color:var(--dim)">--</div></div>
+        <div class="info-row"><div class="info-key">Soil Threshold</div><div class="info-val" id="infoThresh" style="color:var(--amber)">30%</div></div>
+        <div class="info-row"><div class="info-key">Mode</div><div class="info-val" id="infoMode" style="color:var(--teal)">AUTO</div></div>
+        <div class="info-row"><div class="info-key">Pins Fetched</div><div class="info-val" style="color:var(--muted);font-size:10px">V0-V9,V11-V13</div></div>
+      </div>
+
+      <button class="disconnect-btn" onclick="disconnectApp()">✕ Disconnect</button>
+    </div>
+
+  </div><!-- end tab-content -->
+
+  <!-- BOTTOM NAV -->
+  <div class="bottom-nav">
+    <button class="nav-btn active" id="nav-home" onclick="showTab('home')">
+      <span class="nav-icon">🏠</span><span class="nav-label">HOME</span>
+    </button>
+    <button class="nav-btn" id="nav-pumps" onclick="showTab('pumps')">
+      <span class="nav-icon">💧</span><span class="nav-label">PUMPS</span>
+    </button>
+    <button class="nav-btn" id="nav-water" onclick="showTab('water')">
+      <span class="nav-icon">📊</span><span class="nav-label">WATER</span>
+    </button>
+    <button class="nav-btn" id="nav-settings" onclick="showTab('settings')">
+      <span class="nav-icon">⚙️</span><span class="nav-label">SETTINGS</span>
+    </button>
+    <button class="nav-btn" id="nav-info" onclick="showQuickInfo()">
+      <span class="nav-icon">ℹ️</span><span class="nav-label">INFO</span>
+    </button>
+  </div>
+
+</div><!-- end appShell -->
+
+<script>
+// ══ STATE ══
+let authToken='', blynkServer='https://blynk.cloud';
+let pollInterval=null, connected=false, manualMode=false;
+let soilThreshold=30, pollCount=0;
+let alertDismissed=false;
+let schedActive=[false,false];
+
+// Consumption
+let totalL=0, rainL=0, mainL=0, rainSec=0, mainSec=0;
+let lastROn=false, lastMOn=false;
+let pumpTrack=null, logEntries=[], totalLogSec=0;
+
+// ══ CLOCK ══
+function tickClock(){
+  const n=new Date();
+  const t=n.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+  document.getElementById('topClock').textContent=t;
+}
+setInterval(tickClock,1000); tickClock();
+
+// ══ LOADING ══
+function hideLoading(){
+  const o=document.getElementById('loadingOverlay');
+  o.classList.add('hidden');
+  setTimeout(()=>o.style.display='none',400);
+}
+setTimeout(hideLoading,800);
+
+// ══ SETUP / CONNECT ══
+function connectApp(){
+  authToken=document.getElementById('cfgToken').value.trim();
+  blynkServer=document.getElementById('cfgServer').value;
+  if(!authToken){ alert('Auth Token enter karanna!'); return; }
+  localStorage.setItem('si_token',authToken);
+  localStorage.setItem('si_server',blynkServer);
+  document.getElementById('infoToken').textContent=authToken.substring(0,12)+'…';
+  document.getElementById('infoServer').textContent=blynkServer;
+  document.getElementById('setupScreen').classList.add('hidden');
+  document.getElementById('appShell').classList.add('visible');
+  const rate=parseInt(document.getElementById('cfgPoll').value)||3000;
+  document.getElementById('pollSel').value=rate;
+  startPolling(rate);
+  startPumpTrack();
+}
+
+function disconnectApp(){
+  if(pollInterval) clearInterval(pollInterval);
+  if(pumpTrack) clearInterval(pumpTrack);
+  connected=false;
+  document.getElementById('appShell').classList.remove('visible');
+  document.getElementById('setupScreen').classList.remove('hidden');
+  document.getElementById('topLed').className='topbar-led';
+  document.getElementById('sysConnVal').textContent='--';
+  document.getElementById('sysConnVal').style.color='var(--muted)';
+}
+
+// Auto-restore saved token
+window.addEventListener('load',()=>{
+  const t=localStorage.getItem('si_token');
+  const s=localStorage.getItem('si_server');
+  if(t){ document.getElementById('cfgToken').value=t; }
+  if(s){ document.getElementById('cfgServer').value=s; }
+});
+
+// ══ TABS ══
+function showTab(name){
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  const nb=document.getElementById('nav-'+name);
+  if(nb) nb.classList.add('active');
+}
+
+function showQuickInfo(){
+  // Brief info panel — open settings and scroll to info
+  showTab('settings');
+}
+
+// ══ ALERT STRIP ══
+function showAlert(text){
+  if(alertDismissed) return;
+  document.getElementById('alertStripText').textContent=text;
+  document.getElementById('alertStrip').classList.add('show');
+}
+function hideAlert(){
+  document.getElementById('alertStrip').classList.remove('show');
+}
+function dismissAlert(){
+  alertDismissed=true;
+  hideAlert();
+}
+
+// ══ POLLING ══
+function startPolling(rate){
+  if(pollInterval) clearInterval(pollInterval);
+  fetchAll();
+  pollInterval=setInterval(fetchAll, rate);
+}
+
+async function fetchAll(){
+  try{
+    const pins=[0,1,2,3,4,5,7,8,9,10,11,12,13];
+    const res=await Promise.all(pins.map(p=>
+      fetch(`${blynkServer}/external/api/get?token=${authToken}&V${p}`)
+        .then(r=>r.ok?r.text():null).catch(()=>null)
+    ));
+    if(res[0]===null){ setConnected(false); return; }
+    if(!connected) setConnected(true);
+
+    const vals=res.map(r=>r!==null?parseFloat(r):null);
+    const [soil,temp,hum,flow,mainTank,rainTank,rPump,mPump,rain,,,esp32Thresh,esp32Manual]=vals;
+    const esp32TotalL=vals[10];
+
+    // Sync threshold from ESP32
+    if(esp32Thresh!==null&&esp32Thresh>0){
+      soilThreshold=esp32Thresh;
+      document.getElementById('cropBadge').textContent=esp32Thresh+'%';
+      document.getElementById('infoThresh').textContent=esp32Thresh+'%';
+    }
+    // Sync manual mode from ESP32
+    if(esp32Manual!==null){
+      const m=esp32Manual>=1;
+      if(m!==manualMode){ manualMode=m; applyModeUI(); }
+    }
+    // ESP32 total liters
+    if(esp32TotalL!==null&&esp32TotalL>0){
+      totalL=esp32TotalL;
+      document.getElementById('consTotal').textContent=totalL.toFixed(1);
+    }
+    // Track pump changes for log
+    const rOn=rPump>=1, mOn=mPump>=1;
+    if(rOn!==lastROn){ onPumpChange('rain',rOn); lastROn=rOn; }
+    if(mOn!==lastMOn){ onPumpChange('main',mOn); lastMOn=mOn; }
+
+    updateUI({soil,temp,hum,flow,mainTank,rainTank,rPump,mPump,rain});
+
+    // Update last update time
+    const t=new Date().toLocaleTimeString('en-US',{hour12:false});
+    document.getElementById('lastUpd').textContent=t;
+    pollCount++;
+    document.getElementById('pollCount').textContent=pollCount;
+
+    checkAlerts(soil,rainTank,mainTank,rPump,mPump,rain);
+  }catch(e){}
+}
+
+// ══ SET CONNECTED ══
+function setConnected(ok){
+  connected=ok;
+  const led=document.getElementById('topLed');
+  const cv=document.getElementById('sysConnVal');
+  if(ok){
+    led.className='topbar-led on';
+    cv.textContent='Online'; cv.style.color='var(--green)';
+  } else {
+    led.className='topbar-led';
+    cv.textContent='Error'; cv.style.color='var(--red)';
+  }
+}
+
+// ══ UPDATE UI ══
+function updateUI({soil,temp,hum,flow,mainTank,rainTank,rPump,mPump,rain}){
+  // Soil
+  if(soil!==null){
+    const circ=109.96;
+    const off=circ-(circ*Math.min(100,Math.max(0,soil))/100);
+    const col=soil<soilThreshold?'#d4a843':soil<70?'#4ec9b0':'#4fc1e9';
+    const arc=document.getElementById('soilArc');
+    if(arc){arc.style.strokeDashoffset=off;arc.setAttribute('stroke',col);}
+    const sv=document.getElementById('soilVal');
+    if(sv){sv.textContent=Math.round(soil);sv.setAttribute('fill',col);}
+    document.getElementById('soilBar').style.width=soil+'%';
+    document.getElementById('soilBar').style.background=col;
+    document.getElementById('soilStatus').textContent=soil<soilThreshold?'Dry ⚠':soil>=70?'Well Watered':'Optimal';
+    document.getElementById('soilStatus').style.color=soil<soilThreshold?'var(--amber)':col;
+  }
+  // Temp (15–45°C)
+  if(temp!==null){
+    const circ=109.96;
+    const pct=Math.min(100,Math.max(0,((temp-15)/30)*100));
+    const off=circ-(circ*pct/100);
+    const col=temp>38?'#f47067':temp>30?'#d4a843':'#4ec9b0';
+    const arc=document.getElementById('tempArc');
+    if(arc){arc.style.strokeDashoffset=off;arc.setAttribute('stroke',col);}
+    const tv=document.getElementById('tempVal');
+    if(tv){tv.textContent=temp.toFixed(1);tv.setAttribute('fill',col);}
+    document.getElementById('tempBar').style.width=pct+'%';
+    document.getElementById('tempBar').style.background=col;
+    document.getElementById('tempStatus').textContent=temp>38?'High ⚠':temp>30?'Warm':'Normal';
+    document.getElementById('tempStatus').style.color=col;
+  }
+  // Humidity
+  if(hum!==null){
+    const circ=109.96;
+    const off=circ-(circ*Math.min(100,Math.max(0,hum))/100);
+    const col=hum>80?'#d4a843':hum>50?'#4fc1e9':'#4ec9b0';
+    const arc=document.getElementById('humArc');
+    if(arc){arc.style.strokeDashoffset=off;arc.setAttribute('stroke',col);}
+    const hv=document.getElementById('humVal');
+    if(hv){hv.textContent=Math.round(hum);hv.setAttribute('fill',col);}
+    document.getElementById('humBar').style.width=hum+'%';
+    document.getElementById('humBar').style.background=col;
+    document.getElementById('humStatus').textContent=hum>80?'High':'Good';
+    document.getElementById('humStatus').style.color=col;
+  }
+  // Flow
+  if(flow!==null){
+    document.getElementById('flowVal').textContent=flow.toFixed(1);
+    document.getElementById('flowBar').style.width=Math.min(100,flow*15)+'%';
+    document.getElementById('flowStatus').textContent=flow>0?'Running':'No flow';
+    document.getElementById('flowStatus').style.color=flow>0?'var(--green)':'var(--muted)';
+  }
+  // Rain
+  if(rain!==null){
+    const isRain=rain>=1;
+    const rb=document.getElementById('rainBadge');
+    rb.className='rain-badge '+(isRain?'raining':'dry');
+    rb.textContent=isRain?'🌧️ Rain Detected':'☀️ No Rain · Dry';
+  }
+  // Tanks
+  if(rainTank!==null) updateTank('rain',rainTank);
+  if(mainTank!==null) updateTank('main',mainTank);
+  // Pumps
+  if(!manualMode){ setPumpUI('rain',rPump>=1); setPumpUI('main',mPump>=1); }
+  // Sys pump
+  const anyOn=(rPump>=1)||(mPump>=1);
+  document.getElementById('sysPumpVal').textContent=rPump>=1&&mPump>=1?'Both':rPump>=1?'Rain':mPump>=1?'Main':'None';
+  document.getElementById('sysPumpVal').style.color=anyOn?'var(--teal)':'var(--muted)';
+  // Chart
+  pushChart(temp??null,hum??null,soil??null);
+}
+
+function updateTank(type,pct){
+  const isLow=pct<20, isFull=pct>=80;
+  const col=type==='rain'?'var(--blue)':'var(--teal)';
+  const colLow='var(--red)';
+  const c=isLow?colLow:col;
+  document.getElementById(type+'TankPct').innerHTML=Math.round(pct)+'<span style="font-size:13px;color:var(--muted)">%</span>';
+  document.getElementById(type+'TankPct').style.color=c;
+  document.getElementById(type+'TankBar').style.width=pct+'%';
+  document.getElementById(type+'TankBar').style.background=isLow?'var(--red)':type==='rain'?'var(--blue)':'var(--teal)';
+  document.getElementById(type+'TankVfill').style.height=pct+'%';
+  document.getElementById(type+'TankVfill').style.background=isLow?'linear-gradient(180deg,#8b2020,#4a1010)':type==='rain'?'linear-gradient(180deg,#1a5a8a,#1a3d6b)':'linear-gradient(180deg,#26a891,#0d3d28)';
+  const card=document.getElementById(type+'TankCard');
+  card.style.borderColor=isLow?'var(--red)':isFull?col:'var(--border)';
+  card.style.boxShadow=isLow?'0 0 10px #f4706733':'none';
+}
+
+function setPumpUI(type,on){
+  const col=type==='rain'?'var(--teal)':'var(--green)';
+  const ind=document.getElementById(type+'PumpInd');
+  const badge=document.getElementById(type+'PumpBadge');
+  const tog=document.getElementById(type+'PumpTog');
+  const card=document.getElementById(type+'PumpCard');
+  if(ind) ind.className='pump-ind'+(on?(type==='rain'?' on-t':' on-g'):'');
+  if(badge){ badge.textContent=on?'ON':'OFF'; badge.className='pump-state-badge '+(on?'on':'off'); }
+  if(tog&&!manualMode) tog.checked=on;
+  if(card){ card.style.borderColor=on?col.replace('var(--','').replace(')','') in {}?col:'var(--border)':'var(--border)'; }
+  if(card){ card.style.borderColor=on?col:'var(--border)'; card.style.boxShadow=on?`0 0 10px ${col}33`:'none'; }
+}
+
+// ══ ALERTS ══
+function checkAlerts(soil,rT,mT,rP,mP,rain){
+  if(alertDismissed) return;
+  if(rT!==null&&rT<20&&mT!==null&&mT<20){
+    showAlert('🚨 Both tanks empty!'); return;
+  }
+  if(rain>=1){ hideAlert(); alertDismissed=false; return; }
+  if(soil!==null&&soil<soilThreshold&&(rP>=1||mP>=1)){
+    showAlert('🌱 Soil dry — Irrigation running ('+soilThreshold+'%)');
+  } else if(soil!==null&&soil<soilThreshold){
+    showAlert('⚠️ Soil dry — Pump pending');
+  } else {
+    hideAlert(); alertDismissed=false;
+  }
+}
+
+// ══ MODE ══
+function onModeToggle(isManual){
+  manualMode=isManual;
+  applyModeUI();
+  if(authToken) fetch(`${blynkServer}/external/api/update?token=${authToken}&V13=${isManual?1:0}`).catch(()=>{});
+}
+function applyModeUI(){
+  document.getElementById('modeToggle').checked=manualMode;
+  document.getElementById('modeTitle').textContent=manualMode?'✋ MANUAL Mode':'🤖 AUTO Mode';
+  document.getElementById('modeSub').textContent=manualMode?'You control pumps directly':'Pumps controlled by ESP32';
+  document.getElementById('modeTitle').style.color=manualMode?'var(--amber)':'var(--text)';
+  document.getElementById('infoMode').textContent=manualMode?'MANUAL':'AUTO';
+  document.getElementById('infoMode').style.color=manualMode?'var(--amber)':'var(--teal)';
+  document.getElementById('sysModeVal').textContent=manualMode?'MANUAL':'AUTO';
+  document.getElementById('sysModeVal').style.color=manualMode?'var(--amber)':'var(--teal)';
+  ['rainPumpTgl','mainPumpTgl'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el){ el.style.opacity=manualMode?'1':'.4'; el.style.pointerEvents=manualMode?'auto':'none'; }
+  });
+}
+
+// ══ PUMP WRITE ══
+async function writePump(type,on){
+  if(!authToken||!manualMode) return;
+  const pin=type==='rain'?'V7':'V8';
+  try{
+    await fetch(`${blynkServer}/external/api/update?token=${authToken}&${pin}=${on?1:0}`);
+    setPumpUI(type,on);
+    onPumpChange(type,on);
+  }catch(e){}
+}
+
+// ══ CONSUMPTION ══
+function startPumpTrack(){
+  if(pumpTrack) clearInterval(pumpTrack);
+  pumpTrack=setInterval(()=>{
+    const fl=parseFloat(document.getElementById('flowVal').textContent)||0;
+    const rOn=document.getElementById('rainPumpTog').checked;
+    const mOn=document.getElementById('mainPumpTog').checked;
+    const fl2=fl>0?fl:3.5;
+    if(rOn){ rainL+=fl2/60; rainSec++; }
+    if(mOn){ mainL+=fl2/60; mainSec++; }
+    totalL=rainL+mainL;
+    updateConsUI();
+  },1000);
+}
+
+function updateConsUI(){
+  document.getElementById('consTotal').textContent=totalL.toFixed(1);
+  document.getElementById('consRainL').textContent=rainL.toFixed(1);
+  document.getElementById('consMainL').textContent=mainL.toFixed(1);
+  const rm=Math.floor(rainSec/60),rs=rainSec%60;
+  const mm=Math.floor(mainSec/60),ms=mainSec%60;
+  document.getElementById('consRainRt').textContent=rm+'m '+rs+'s';
+  document.getElementById('consMainRt').textContent=mm+'m '+ms+'s';
+  const tot=rainL+mainL||1;
+  const rp=Math.round(rainL/tot*100),mp=Math.round(mainL/tot*100);
+  document.getElementById('consRainBar').style.width=rp+'%';
+  document.getElementById('consRainPct').textContent=rp+'%';
+  document.getElementById('consMainBar').style.width=mp+'%';
+  document.getElementById('consMainPct').textContent=mp+'%';
+}
+
+function resetCons(){
+  if(!confirm('Reset today\'s water data?')) return;
+  totalL=rainL=mainL=0; rainSec=mainSec=0;
+  logEntries=[]; totalLogSec=0;
+  updateConsUI();
+  renderLog();
+}
+
+// ══ PUMP LOG ══
+let pumpStarts={rain:null,main:null};
+function onPumpChange(type,on){
+  if(on&&!pumpStarts[type]){ pumpStarts[type]=Date.now(); }
+  else if(!on&&pumpStarts[type]){
+    const dur=Math.round((Date.now()-pumpStarts[type])/1000);
+    const fl=parseFloat(document.getElementById('flowVal').textContent)||3.5;
+    logEntries.unshift({time:new Date().toLocaleTimeString('en-US',{hour12:false}),type,dur,liters:(fl/60)*dur});
+    if(logEntries.length>30) logEntries.pop();
+    totalLogSec+=dur;
+    pumpStarts[type]=null;
+    renderLog();
+  }
+}
+
+function renderLog(){
+  const c=document.getElementById('logContainer');
+  if(!logEntries.length){ c.innerHTML='<div class="log-empty">No sessions yet</div>'; return; }
+  c.innerHTML=logEntries.map(e=>{
+    const col=e.type==='rain'?'var(--teal)':'var(--green)';
+    const m=Math.floor(e.dur/60),s=e.dur%60;
+    return `<div class="log-entry">
+      <span class="log-dot" style="background:${col}"></span>
+      <span class="log-time">${e.time}</span>
+      <span class="log-pump" style="color:${col}">${e.type==='rain'?'Rain':'Main'}</span>
+      <span class="log-dur">${m>0?m+'m ':''} ${s}s</span>
+      <span class="log-liters">${e.liters.toFixed(1)} L</span>
+    </div>`;
+  }).join('');
+}
+
+// ══ CROP ══
+const CROP_NOTES={30:'Water below 30%',25:'Water below 25%',60:'Water below 60%',40:'Water below 40%',35:'Water below 35%',20:'Water below 20%'};
+function onCropChange(){
+  const v=document.getElementById('cropSel').value;
+  document.getElementById('cropBadge').textContent=v+'%';
+  document.getElementById('cropNote').textContent=CROP_NOTES[v]||'';
+}
+function applyCrop(){
+  const v=parseInt(document.getElementById('cropSel').value);
+  soilThreshold=v;
+  document.getElementById('infoThresh').textContent=v+'%';
+  if(authToken) fetch(`${blynkServer}/external/api/update?token=${authToken}&V12=${v}`).catch(()=>{});
+  showAlert('✅ Threshold '+v+'% sent to ESP32');
+  setTimeout(()=>{hideAlert();alertDismissed=false;},2500);
+}
+
+// ══ SCHEDULE ══
+function onSchedToggle(n){
+  const on=document.getElementById('sc'+n+'En').checked;
+  schedActive[n-1]=on;
+  document.getElementById('sc'+n).classList.toggle('active-s',on);
+  document.getElementById('sc'+n+'Status').textContent=on?'Enabled':'Disabled';
+}
+
+function saveSchedule(){
+  const any=schedActive[0]||schedActive[1];
+  if(authToken){
+    fetch(`${blynkServer}/external/api/update?token=${authToken}&V10=${any?1:0}`).then(()=>{
+      showAlert('💾 Schedule saved to ESP32!');
+      setTimeout(()=>{hideAlert();alertDismissed=false;},2500);
+    }).catch(()=>{});
+  }
+}
+
+// Schedule checker
+setInterval(()=>{
+  const now=new Date();
+  const hh=now.getHours().toString().padStart(2,'0');
+  const mm=now.getMinutes().toString().padStart(2,'0');
+  const nowStr=hh+':'+mm;
+  [1,2].forEach(n=>{
+    if(!schedActive[n-1]) return;
+    const time=document.getElementById('sc'+n+'Time').value;
+    const dur=parseInt(document.getElementById('sc'+n+'Dur').value);
+    if(nowStr===time&&authToken){
+      fetch(`${blynkServer}/external/api/update?token=${authToken}&V10=1`).catch(()=>{});
+      showAlert('⏰ Schedule running ('+dur+' min)');
+      setTimeout(()=>{
+        fetch(`${blynkServer}/external/api/update?token=${authToken}&V10=0`).catch(()=>{});
+        hideAlert(); alertDismissed=false;
+      },2000);
+    }
+    // Countdown
+    const [h,m]=time.split(':').map(Number);
+    const target=new Date(now); target.setHours(h,m,0,0);
+    if(target<=now) target.setDate(target.getDate()+1);
+    const diff=Math.round((target-now)/1000);
+    const dh=Math.floor(diff/3600),dm=Math.floor((diff%3600)/60),ds=diff%60;
+    document.getElementById('sc'+n+'Countdown').textContent='⏱ '+(dh>0?dh+'h ':'')+dm+'m '+ds+'s';
+  });
+},1000);
+
+// ══ CHART ══
+const MAX=25;
+const cLabels=[],cTemp=[],cHum=[],cSoil=[];
+const chart=new Chart(document.getElementById('trendChart'),{
+  type:'line',
+  data:{
+    labels:cLabels,
+    datasets:[
+      {data:cTemp,borderColor:'#d4a843',backgroundColor:'#d4a84310',borderWidth:1.5,pointRadius:0,tension:0.4,fill:true,yAxisID:'yT'},
+      {data:cHum,borderColor:'#4fc1e9',backgroundColor:'#4fc1e910',borderWidth:1.5,pointRadius:0,tension:0.4,fill:true,yAxisID:'yH'},
+      {data:cSoil,borderColor:'#4ec9b0',borderWidth:1.5,pointRadius:0,tension:0.4,fill:false,yAxisID:'yH',borderDash:[3,3]}
+    ]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,animation:{duration:200},
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:false},tooltip:{backgroundColor:'#14242a',borderColor:'#1f3840',borderWidth:1,titleColor:'#536d78',bodyColor:'#cdd9e5',titleFont:{family:'JetBrains Mono',size:8},bodyFont:{family:'JetBrains Mono',size:9}}},
+    scales:{
+      x:{display:false},
+      yT:{position:'left',min:15,max:45,grid:{color:'#1f3840'},ticks:{color:'#d4a843',font:{family:'JetBrains Mono',size:7},maxTicksLimit:3},border:{color:'#1f3840'}},
+      yH:{position:'right',min:0,max:100,grid:{drawOnChartArea:false},ticks:{color:'#4fc1e9',font:{family:'JetBrains Mono',size:7},maxTicksLimit:3},border:{color:'#1f3840'}}
+    }
+  }
+});
+function pushChart(t,h,s){
+  if(cLabels.length>=MAX){cLabels.shift();cTemp.shift();cHum.shift();cSoil.shift();}
+  cLabels.push('');
+  cTemp.push(t!==null?parseFloat(t.toFixed(1)):null);
+  cHum.push(h!==null?Math.round(h):null);
+  cSoil.push(s!==null?Math.round(s):null);
+  chart.update('none');
+}
+</script>
+</body>
+</html>
